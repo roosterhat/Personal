@@ -73,38 +73,41 @@ void InitInterrupts() {
   taskCreateTracked(limitTask, "limitTask", 2048, NULL, 10, NULL);
 }
 
-void HomeAxis_AZ(void *pvParameters) {
-  if(!switches[0].status) {
-    uint32_t speed = stepper_AZ->getSpeedInUs();
-    stepper_AZ->setSpeedInHz(10000);
-    stepper_AZ->runForward();
+bool HomeAxis(LimitSwitch axis, int homingSpeed, int retractDist, int timeout) {
+  if(!axis.status) {
+    int64_t start = esp_timer_get_time(), duration;
+    uint32_t speed = axis.stepper->getSpeedInUs();  
+    axis.stepper->setSpeedInHz(homingSpeed);
+    axis.stepper->move(retractDist, true);
+    axis.stepper->runForward();
 
-    while(stepper_AZ->isRunning())
+    while(axis.stepper->isRunning() && (duration = esp_timer_get_time() - start) < timeout)
       vTaskDelay(1);
 
-    stepper_AZ->move(AZ_MOD, true);
-    stepper_AZ->setSpeedInUs(speed);
+    if(duration < timeout) {
+      axis.stepper->move(retractDist, true);
+      axis.stepper->setSpeedInUs(speed);
+    }
+    else {
+      axis.stepper->forceStop();
+      return false;
+    }
   }
+
+  return true;
+}
+
+void HomeAxis_AZ(void *pvParameters) {
+  if(!HomeAxis(switches[0], 10000, AZ_MOD, 30e6))
+    serialPrintln("Failed to home azimuth: Timeout");
 
   xSemaphoreGive(homingSemaphore);
   vTaskDelete(NULL);
 }
 
 void HomeAxis_EL(void *pvParameters) {
-  if(!switches[1].status) {
-    int64_t start = esp_timer_get_time(), duration;
-    uint32_t speed = stepper_EL->getSpeedInUs();  
-    stepper_EL->setSpeedInHz(2000);
-    stepper_EL->runForward();
-
-    while(stepper_EL->isRunning() && (duration = esp_timer_get_time() - start) < 10e6)
-      vTaskDelay(1);
-
-    if(duration < 10e6) {
-      stepper_EL->move(EL_MOD, true);
-      stepper_EL->setSpeedInUs(speed);
-    }
-  }
+  if(!HomeAxis(switches[1], 2000, EL_MOD, 5e6))
+    serialPrintln("Failed to home elevation: Timeout");
 
   xSemaphoreGive(homingSemaphore);
   vTaskDelete(NULL);
@@ -150,14 +153,18 @@ void MoveTo(float az, float el) {
 
   boundAZEL(az, el);
 
-  float pos = stepper_AZ->getCurrentPosition() / AZ_MOD;
-  int diff = az - fmod(pos, 360);
-  int sign = diff == 0 ? 1 : abs(diff) / diff;
-  int nsign = -1 * sign;
-  az = min(abs(diff) <= 180 ? diff : (360 - abs(diff)) * nsign, 360) + pos;
+  az = fmodf(az, 360.0f);
+  if (az < 0) az += 360.0f;
 
-  stepper_AZ->moveTo(az * AZ_MOD);
-  stepper_EL->moveTo(el * -EL_MOD);
+  const int32_t REV = (int32_t)lroundf(360.0f * AZ_MOD);
+  int32_t pos    = stepper_AZ->getCurrentPosition();
+  int32_t target = (int32_t)lroundf(az * AZ_MOD);
+
+  int32_t delta = ((target - pos) % REV + REV) % REV;
+  if (delta > REV / 2) delta -= REV;
+
+  stepper_AZ->moveTo(pos + delta);
+  stepper_EL->moveTo((int32_t)lroundf(el * -EL_MOD));
 }
 
 void Halt() {
