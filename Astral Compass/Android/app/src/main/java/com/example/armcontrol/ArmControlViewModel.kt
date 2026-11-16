@@ -75,7 +75,7 @@ class ArmControlViewModel(application: Application) : AndroidViewModel(applicati
 
     var az: Float = 0f
     var el: Float = 0f
-    var brightness: Float = 0.5f
+    var brightness: Float = 1f
     var currentTrack: EphemerisEntry? = null
     var pendingTrack: EphemerisEntry? = null
     var serialCommSubSequence: Int = 0

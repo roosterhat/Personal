@@ -173,6 +173,9 @@ void bleMessageHandler(void * pvParameters) {
               case 1:
                 switch(arg) {
                   case 0:
+                    if(argCount < 3) 
+                      break;
+                    
                     bz = stof(argMatches[1].str());
                     declination = stof(argMatches[2].str());
                     taskCreateTracked(Calibrate, "Calibrate", 8192, (void *)calType, 5, NULL);

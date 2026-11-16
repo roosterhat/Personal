@@ -60,9 +60,7 @@ void InitSteppers() {
   stepper_AZ = InitStepper(S1_STEP, S1_DIR, S1_EN, 30, 1000000);
   stepper_EL = InitStepper(S2_STEP, S2_DIR, S2_EN, 10, 70000);
   switches[0].stepper = stepper_AZ;
-  switches[1].stepper = stepper_EL;
-
-  taskCreateTracked(limitTask, "limitTask", 2048, NULL, 10, NULL);
+  switches[1].stepper = stepper_EL;  
 }
 
 void InitInterrupts() {
@@ -71,6 +69,8 @@ void InitInterrupts() {
 
   switches[0].status = !((bool)digitalRead(LM1));
   switches[1].status = !((bool)digitalRead(LM2));
+
+  taskCreateTracked(limitTask, "limitTask", 2048, NULL, 10, NULL);
 }
 
 void HomeAxis_AZ(void *pvParameters) {
@@ -92,15 +92,18 @@ void HomeAxis_AZ(void *pvParameters) {
 
 void HomeAxis_EL(void *pvParameters) {
   if(!switches[1].status) {
+    int64_t start = esp_timer_get_time(), duration;
     uint32_t speed = stepper_EL->getSpeedInUs();  
     stepper_EL->setSpeedInHz(2000);
     stepper_EL->runForward();
 
-    while(stepper_EL->isRunning())
+    while(stepper_EL->isRunning() && (duration = esp_timer_get_time() - start) < 10e6)
       vTaskDelay(1);
 
-    stepper_EL->move(EL_MOD, true);
-    stepper_EL->setSpeedInUs(speed);
+    if(duration < 10e6) {
+      stepper_EL->move(EL_MOD, true);
+      stepper_EL->setSpeedInUs(speed);
+    }
   }
 
   xSemaphoreGive(homingSemaphore);
@@ -147,8 +150,8 @@ void MoveTo(float az, float el) {
 
   boundAZEL(az, el);
 
-  int32_t pos = stepper_AZ->getCurrentPosition() / AZ_MOD;
-  int diff = az - (pos % 360);
+  float pos = stepper_AZ->getCurrentPosition() / AZ_MOD;
+  int diff = az - fmod(pos, 360);
   int sign = diff == 0 ? 1 : abs(diff) / diff;
   int nsign = -1 * sign;
   az = min(abs(diff) <= 180 ? diff : (360 - abs(diff)) * nsign, 360) + pos;

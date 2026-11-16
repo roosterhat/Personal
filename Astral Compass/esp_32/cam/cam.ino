@@ -13,7 +13,7 @@ OpticalRotationTracker tracker;
 opticalTrackerConfig trackerConfig;
 QueueHandle_t serialMutex = xSemaphoreCreateMutex();
 QueueHandle_t blinkQueue = xQueueCreate(1, sizeof(int));
-volatile float gyroIntegratedThetaX = 0, gyroIntegratedThetaY = 0, gyroIntegratedThetaZ = 0;
+float gyroAccX  = 0, gyroAccY  = 0, gyroAccZ = 0;
 volatile bool serialReady = false;
 volatile int64_t lastMainMessage;
 static const int chunkSize = (128 - 4) * 4;
@@ -21,6 +21,9 @@ size_t frameSize = 0;
 uint8_t * frameBuffer;
 uint8_t chunk[chunkSize];
 std::regex framePattern(R"(F (\d+))");
+portMUX_TYPE gyroMux = portMUX_INITIALIZER_UNLOCKED;
+volatile bool configPending = false;
+
 static const char* const ESPResetCodes[] = {"ESP_RST_UNKNOWN", "ESP_RST_POWERON", "ESP_RST_EXT", "ESP_RST_SW", "ESP_RST_PANIC", "ESP_RST_INT_WDT", "ESP_RST_TASK_WDT", "ESP_RST_WDT", "ESP_RST_DEEPSLEEP", "ESP_RST_BROWNOUT", "ESP_RST_SDIO", "ESP_RST_USB", "ESP_RST_JTAG", "ESP_RST_EFUSE", "ESP_RST_PWR_GLITCH", "ESP_RST_CPU_LOCKUP"};
 static const char* const exceptionCauseCodes[] = {"IllegalInstruction", "SYSCALL", "InstructionFetchError", "LoadStoreError", "Level1Interrupt", "Alloca", "IntegerDivideByZero", "reserved", "Privileged", "LoadStoreAlignment", "reserved", "reserved", "InstrPIFDataError", "LoadStorePIFDataError", "InstrPIFAddrError", "LoadStorePIFAddrError", "InstTLBMiss", "InstTLBMultiHit", "InstFetchPrivilege", "reserved", "InstFetchProhibited", "reserved", "reserved", "reserved", "LoadStoreTLBMiss", "LoadStoreTLBMultiHit", "LoadStorePrivilege", "reserved", "LoadProhibited", "StoreProhibited"};
 static const char B64TABLE[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -119,7 +122,9 @@ String encode(const String &s) {
 }
 
 void Reset() {
-  gyroIntegratedThetaX = 0, gyroIntegratedThetaY = 0, gyroIntegratedThetaZ = 0;
+  portENTER_CRITICAL(&gyroMux);
+  gyroAccX = gyroAccY = gyroAccZ = 0;
+  portEXIT_CRITICAL(&gyroMux);
   tracker.reset();
 }
 
@@ -143,21 +148,27 @@ void ProcessStatusLED(void *pvParameters) {
 }
 
 void TrackerLoop(void *pvParameters) {
+  float gx, gy, gz;
+
   while (true) {
     vTaskDelay(1);    
 
-    if(!serialReady || !tracker.ready) continue;
+    if(configPending) {
+       tracker.init(trackerConfig);
+       configPending = false;
+    }
 
-    tracker.setGyroPrediction(gyroIntegratedThetaX, gyroIntegratedThetaY, gyroIntegratedThetaZ);
+    if(!serialReady || !tracker.ready) continue;    
+    
+    portENTER_CRITICAL(&gyroMux);
+    gx = gyroAccX; gy = gyroAccY; gz = gyroAccZ;
+    gyroAccX = gyroAccY = gyroAccZ = 0;
+    portEXIT_CRITICAL(&gyroMux);
+    tracker.setGyroPrediction(gx, gy, gz);
     RotationEstimate est = tracker.update();
     
     //Serial.printf("dtheta=[%.5f, %.5f, %.5f] rad  dt=%.4f s  inliers=%d  rms=%.5f\n", est.dtheta_x, est.dtheta_y, est.dtheta_z, est.dt_seconds, est.inlier_count, est.residual_rms);
-    if (est.valid) {
-      writeToSerialf("U %.5f %.5f %.5f %.4f %d %.5f", est.dtheta_x, est.dtheta_y, est.dtheta_z, est.dt_seconds, est.inlier_count, est.residual_rms);            
-    } else {
-      writeToSerial("E Insufficient tracks");
-      //Serial.println("Insufficient tracks");
-    }
+    writeToSerialf("U %i %.5f %.5f %.5f %.4f %d %.5f", est.valid, est.dtheta_x, est.dtheta_y, est.dtheta_z, est.dt_seconds, est.inlier_count, est.residual_rms);
   }
 }
 
@@ -243,15 +254,17 @@ void SerialMonitor(void *pvParameters) {
           trackerConfig.FOCAL_PX = stof(matches[11].str());
           trackerConfig.CX = stof(matches[12].str());
           trackerConfig.CY = stof(matches[13].str());
+          configPending = true;
 
-          Serial.printf("trackerConfig: %i %i %i %i %i %i %i %i %i %.2f %.2f %.2f %.2f\n", trackerConfig.GRID_COLS,trackerConfig.GRID_ROWS,trackerConfig.MAX_FEATURES,trackerConfig.CELL_MARGIN,trackerConfig.LK_WINDOW,trackerConfig.LK_ITERATIONS,trackerConfig.SEARCH_RADIUS,trackerConfig.MIN_GRADIENT,trackerConfig.MIN_POINTS,trackerConfig.OUTLIER_KEEP_FRACTION,trackerConfig.FOCAL_PX,trackerConfig.CX,trackerConfig.CY);
-          tracker.init(trackerConfig);
-        }        
+          Serial.printf("trackerConfig: %i %i %i %i %i %i %i %i %i %.2f %.2f %.2f %.2f\n", trackerConfig.GRID_COLS,trackerConfig.GRID_ROWS,trackerConfig.MAX_FEATURES,trackerConfig.CELL_MARGIN,trackerConfig.LK_WINDOW,trackerConfig.LK_ITERATIONS,trackerConfig.SEARCH_RADIUS,trackerConfig.MIN_GRADIENT,trackerConfig.MIN_POINTS,trackerConfig.OUTLIER_KEEP_FRACTION,trackerConfig.FOCAL_PX,trackerConfig.CX,trackerConfig.CY);         
+        }   
+        break;     
       case 'G':
         if (std::regex_search(command.c_str(), matches, gyroPattern)) {
-          gyroIntegratedThetaX = stof(matches[1].str()) * DEG2RAD;
-          gyroIntegratedThetaY = stof(matches[2].str()) * DEG2RAD; 
-          gyroIntegratedThetaZ = stof(matches[3].str()) * DEG2RAD;
+          float gx = stof(matches[1].str()), gy = stof(matches[2].str()), gz = stof(matches[3].str());
+          portENTER_CRITICAL(&gyroMux);
+          gyroAccX += gx; gyroAccY += gy; gyroAccZ += gz;
+          portEXIT_CRITICAL(&gyroMux);
         }
         break;
       case 'F':
@@ -269,11 +282,11 @@ void processFrameRequest(void *pvParameters) {
     delete arg;
 
     std::cmatch matches;
-    if (std::regex_search(command.c_str(), matches, framePattern)) {
+    if (frameBuffer && std::regex_search(command.c_str(), matches, framePattern)) {
       int chunkIndex = stoi(matches[1].str());
       int offset = chunkSize * chunkIndex;
 
-      memcpy(chunk, frameBuffer + offset, min((unsigned int) chunkSize, frameSize - offset));
+      memcpy(chunk, frameBuffer + offset, min((unsigned int) chunkSize, max(frameSize - offset, (size_t) 0)));
 
       int size = (chunkSize + 2) / 3 * 4 + 2;
       char out[size];

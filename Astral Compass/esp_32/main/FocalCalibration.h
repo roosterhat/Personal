@@ -58,7 +58,7 @@ public:
   const int   MIN_INLIERS    = 5;      // ignore vision lines with fewer
   const float START_RATE_DPS = 8.0f;   // motion starts above this
   const float STOP_RATE_DPS  = 3.0f;   // "at rest" below this
-  const float HOLD_S         = 1.0f;   // rest time that ends a run
+  const float HOLD_S         = 2.0f;   // rest time that ends a run
   const float MIN_RUN_DEG    = 30.0f;  // smaller turns are discarded
   const float WARN_RATE_DPS  = 40.0f;  // faster than this risks LK losses
   const float R2D = 57.2957795f;
@@ -73,8 +73,9 @@ public:
   float  peakRate = 0;
   bool   moving = false, running = false;
   float  restTimer = 0;
-  double sumW = 0, sumWF = 0, sumWF2 = 0, pathLen;
+  double sumW = 0, sumWF = 0, sumWF2 = 0;
   char buffer[256];
+  Vector3 startRPY;
 
   FocalCalibrator(float currentFocalPX) {
     CURRENT_FOCAL_PX = currentFocalPX;
@@ -92,16 +93,15 @@ public:
     gyroBias = bias;
     resetSegment();
     running = true;
-    snprintf(buffer, 256, "\nReady. Cam FOCAL_PX assumed = %.2f. Rotate about ONE axis, slowly, 90-180 deg, then stop.", CURRENT_FOCAL_PX);
+    moving = false;
+    snprintf(buffer, 256, "Ready. Cam FOCAL_PX assumed = %.2f. Rotate about ONE axis, slowly, 90-180 deg, then stop.", CURRENT_FOCAL_PX);
     serialPrintln(buffer);
   }
 
-  void update(const RotationEstimate &est, bool freshVision, const Vector3 &gyroBody, float dt) {
-    Vector3 w = gyroBody * R2D;
+  void update(const RotationEstimate &est, bool freshVision, const Vector3 &gyroBody, float dt, const Vector3 RPY) {
+    Vector3 w = (gyroBody - gyroBias) * R2D;
 
     float rate = sqrtf(w.x*w.x + w.y*w.y + w.z*w.z);
-
-    Serial.println(rate);
 
     if (freshVision && est.inlier_count >= MIN_INLIERS && est.dt_seconds > 0.0f && est.dt_seconds < 0.5f) {
       vSum.x += est.dtheta_y;      // pitch (body X)
@@ -114,7 +114,6 @@ public:
     gSum.x += w.x * dt;
     gSum.y += w.y * dt;
     gSum.z += w.z * dt;
-    pathLen += rate * dt;
     if (rate > peakRate) peakRate = rate;
 
     if (rate < STOP_RATE_DPS) restTimer += dt; else restTimer = 0.0f;
@@ -124,25 +123,27 @@ public:
       if (restTimer > 0.3f) resetSegment();
       if (rate > START_RATE_DPS) {
         moving = true;
+        startRPY = RPY;
         serialPrintln("Motion detected...");
       }
-    } else if (restTimer > HOLD_S) {
-      running = false;
+    } else if (restTimer > HOLD_S) {      
       moving = false;
-      Serial.println(pathLen);
-      finishRun();
+      finishRun(RPY);
+      running = false;
     }
   }
 
-  void finishRun() {
+  void finishRun(const Vector3 RPY) {
     float GX = gSum.x, GY = gSum.y, GZ = gSum.z;  
     float VX = vSum.x * R2D, VY = vSum.y * R2D, VZ = vSum.z * R2D;
     float G = sqrtf(GX * GX + GZ * GZ);   // pan/tilt turn magnitude
 
-    serialPrintln("-- Complete --");
+    serialPrintln("-- Complete --");    
+    snprintf(buffer, 256, "EKF    deg  X %3.2f  Y %3.2f  Z %3.2f", RPY.x, RPY.y, RPY.z);
+    serialPrintln(buffer);
     snprintf(buffer, 256, "gyro   deg  X %3.2f  Y %3.2f  Z %3.2f", GX, GY, GZ);
     serialPrintln(buffer);
-    snprintf(buffer, 256, "vision deg  X %3.2f  Y %3.2f  Z %3.2f\n(%d frames, mean inliers %.1f)", VX, VY, VZ, vFrames, vFrames ? inlierSum / vFrames : 0.0f);
+    snprintf(buffer, 256, "vision deg  X %3.2f  Y %3.2f  Z %3.2f\n(%d frames, mean inliers %.1f)", VX, VY, VZ, vFrames, vFrames ? inlierSum / vFrames : 0.0f);    
     serialPrintln(buffer);
     snprintf(buffer, 256, "peak rate %.1f deg/s", peakRate);
     serialPrintln(buffer);
@@ -193,5 +194,11 @@ public:
     serialPrintln(buffer);
     if (r < 0.15f || r > 3.0f)
       serialPrintln("Warning: ratio is far from 1 - suspect tracking losses (fast turn, blur, low texture), not just focal.");
+
+    float dYaw = RPY.z - startRPY.z;
+    while (dYaw >  180) dYaw -= 360;
+    while (dYaw < -180) dYaw += 360;
+    snprintf(buffer, 256, "EKF delta yaw %.2f (start %.2f, end %.2f)", dYaw, startRPY.z, RPY.z);
+    serialPrintln(buffer);
   }
 };

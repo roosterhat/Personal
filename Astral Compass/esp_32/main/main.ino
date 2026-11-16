@@ -17,7 +17,7 @@
 #error Bluetooth is not enabled! Please run `make menuconfig` to and enable it
 #endif
 
-volatile int64_t lastICMPoll, lastGyroStateUpdate, lastCamMessage;
+volatile int64_t lastICMPoll, lastGyroStateUpdate, lastCamMessage, lastCamUpdateMessage;
 volatile bool serialReady = false;
 volatile m_Status status = m_Status::INIT;
 sensors_event_t accel, gyro, temp, mag;
@@ -28,7 +28,7 @@ QueueHandle_t estimateQueue = xQueueCreate(1, sizeof(RotationEstimate));
 QueueHandle_t blinkQueue = xQueueCreate(1, sizeof(int));
 QueueHandle_t bleSerialCommQueue = xQueueCreate(128, sizeof(char *));
 QueueHandle_t serialMutex = xSemaphoreCreateMutex();
-Vector3 RPY, bias, targetPosition, magOrientation, calibratedBias;
+Vector3 RPY, targetPosition, magOrientation, calibratedBias;
 int laserStatus, camFPS, IMUhz; 
 SharedReader serialReader(camSerial);
 RotationEstimate rotationEstimate;
@@ -177,10 +177,13 @@ void calibrateGyroBias(void *pvParameters) {
 }
 
 void calibrateFocalPX(void *pvParameters) {
-  focalCalibrator.init(bias);
+  focalCalibrator.init(fusion.getGyroBias());
 
   while(focalCalibrator.running)
     vTaskDelay(10);
+
+  Vector3 fb = fusion.getGyroBias();
+  Serial.printf("bias ekf %.5f %.5f %.5f  cal %.5f %.5f %.5f\n", fb.x, fb.y, fb.z, focalCalibrator.gyroBias.x, focalCalibrator.gyroBias.y, focalCalibrator.gyroBias.z);
 
   focalCalStatus = m_CalStatus::CALIBRATED;
   UpdateStatus(m_Status::IDLE);
@@ -292,11 +295,12 @@ void StateMonitor(void *pvParameters) {
 }
 
 void OrientationMonitor(void *pvParameters) {
-  char buffer[128];
+  char buffer[200];
   char* orientationFormat = "%.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %d %.2f %.2f %.2f 0 %.2f %.2f 0";
 
   while(true) {
     Vector3 orientation = fusion.getEulerYForward_deg();
+    Vector3 bias = fusion.getGyroBias();
 
     int size = snprintf(buffer, sizeof(buffer), orientationFormat, 
       orientation.x, orientation.y, orientation.z, 
@@ -382,14 +386,13 @@ void SerialMonitor(void *pvParameters) {
   int index = 0;
   String command;
   std::cmatch matches;
-  std::regex camPattern{R"(U (-?\d+\.\d+) (-?\d+\.\d+) (-?\d+\.\d+) (\d+\.\d+) (\d+) (\d+\.\d+))"};
+  std::regex camPattern{R"(U (\d) (-?\d+\.\d+) (-?\d+\.\d+) (-?\d+\.\d+) (\d+\.\d+) (\d+) (\d+\.\d+))"};
   std::regex chunkPattern{R"(C (\d+) (\d+))"};
 
   while (true) {
     while (!(serialReady && camSerial.available())) vTaskDelay(pdMS_TO_TICKS(1));
     int64_t time = esp_timer_get_time();
-    command = serialReader.read(index);
-    camFPS = (int)(1 / ((time - lastCamMessage) / 1e6));
+    command = serialReader.read(index);    
     lastCamMessage = time;
 
     switch(command[0]) {
@@ -399,14 +402,17 @@ void SerialMonitor(void *pvParameters) {
       case 'U':
         if (std::regex_search(command.c_str(), matches, camPattern)) {
           rotationEstimate = RotationEstimate {
-            .dtheta_x = stof(matches[3].str()),
-            .dtheta_y = stof(matches[1].str()),
-            .dtheta_z = stof(matches[2].str()),
-            .dt_seconds = stof(matches[4].str()),
-            .inlier_count = stof(matches[5].str()),
-            .residual_rms = stof(matches[6].str()),
+            .valid = matches[1].str() == "1",
+            .dtheta_x = stof(matches[4].str()),
+            .dtheta_y = stof(matches[2].str()),
+            .dtheta_z = stof(matches[3].str()),
+            .dt_seconds = stof(matches[5].str()),
+            .inlier_count = stof(matches[6].str()),
+            .residual_rms = stof(matches[7].str()),
           };
           
+          camFPS = (int)(1 / ((time - lastCamUpdateMessage) / 1e6));
+          lastCamUpdateMessage = time;
           xQueueOverwrite(estimateQueue, &rotationEstimate);
         }
         break;
@@ -429,8 +435,10 @@ void SerialMonitor(void *pvParameters) {
 }
 
 void startFrameProcessing() {
-  if(BLEMtu < 70)
+  if(BLEMtu < 70) {
     serialPrintln("ProcessFrame Failed: MTU too small");
+    return;
+  }
 
   if(currentFrameProcessor == 0)
     writeToSerial("F");
@@ -501,6 +509,7 @@ void ProcessLEDs(void *pvParameters) {
 void ProcessICMUpdates(void *pvParameters) {
   fusion.init();
   RotationEstimate estimate;
+  Vector3 camAccel(0,0,0);
 
   while(true) {
     int64_t currentTick = esp_timer_get_time();
@@ -510,20 +519,26 @@ void ProcessICMUpdates(void *pvParameters) {
     lastICMPoll = currentTick;
 
     bool visionUpdate = xQueueReceive(estimateQueue, &estimate, 0) == pdTRUE;
-    if (visionUpdate)
+    if (visionUpdate && estimate.valid)
       fusion.updateVision(estimate);
 
     Vector3 mappedGyro = Vector3(gyro.gyro.v).remapImuToBody();
-    if(focalCalibrator.running) 
-      focalCalibrator.update(estimate, visionUpdate, mappedGyro, dt);
+    Vector3 gyroBias = fusion.getGyroBias();
+    if(serialReady)
+      camAccel = camAccel + (mappedGyro - gyroBias) * dt;
+
+    if(focalCalibrator.running)
+      focalCalibrator.update(estimate, visionUpdate, mappedGyro, dt, RPY);
 
     fusion.predict(mappedGyro, dt);
     fusion.updateAccel(Vector3(accel.acceleration.v).remapImuToBody());
 
     RPY = fusion.getEulerRPY_deg();
 
-    lastGyroStateUpdate = esp_timer_get_time();
-    writeToSerialf("G %2.2f %2.2f %2.2f", mappedGyro.x, mappedGyro.y, mappedGyro.z);
+    if(currentTick - lastGyroStateUpdate > 3e4 && writeToSerialf("G %.5f %.5f %.5f", camAccel.x, camAccel.z, -camAccel.y)) {
+      lastGyroStateUpdate = esp_timer_get_time();
+      camAccel.reset();
+    }
 
     vTaskDelay(pdMS_TO_TICKS(1));
   }

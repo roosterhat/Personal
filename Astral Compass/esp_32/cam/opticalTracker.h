@@ -1,44 +1,5 @@
 #pragma once
 
-static const int FRAME_W = 160;
-static const int FRAME_H = 120; 
-
-struct opticalTrackerConfig {
-    int GRID_COLS = 5;                         // feature grid: one candidate point per cell
-    int GRID_ROWS = 4;                         //
-    int MAX_FEATURES = GRID_COLS * GRID_ROWS;  // 20
-    int CELL_MARGIN = 4;                       // px border inside each cell to avoid edges
-    int LK_WINDOW = 3;                         // half-window size -> (2*LK_WINDOW+1)^2 patch
-    int LK_ITERATIONS = 3;                     // refinement iterations per point
-    int SEARCH_RADIUS = 6;                     // px, around the gyro-predicted location
-    int MIN_GRADIENT = 40;
-    int MIN_POINTS = 5;
-    float OUTLIER_KEEP_FRACTION = 0.7f;        // keep best 70% after first fit
-    float FOCAL_PX = 119.0f;
-    float CX = FRAME_W / 2.0f;
-    float CY = FRAME_H / 2.0f;    
-};
-
-struct RotationEstimate
-{
-    bool valid;
-    float dtheta_x; // radians, small-angle delta-rotation about camera X
-    float dtheta_y; // radians, about camera Y
-    float dtheta_z; // radians, about camera Z (optical axis / roll)
-    float dt_seconds;
-    int inlier_count;
-    float residual_rms; // normalized image units
-};
-
-struct FeaturePoint
-{
-    float x, y;                 // sub-pixel location in previous frame
-    float pred_x, pred_y;       // gyro-predicted location in current frame
-    float tracked_x, tracked_y; // LK-refined location in current frame
-    bool track_ok;
-    float residual; // filled in during rotation fit
-};
-
 // ---------------------------------------------------------------------------
 // OpticalRotationTracker
 // ---------------------------------------------------------------------------
@@ -52,8 +13,12 @@ public:
     
     void init(opticalTrackerConfig &c)
     {
+        ready = false;
         config = c;
+        if(features)
+            delete[] features;
         features = new FeaturePoint[c.MAX_FEATURES];
+        numFeatures = 0;
         reset();
         ready = true;
     }
@@ -126,9 +91,6 @@ public:
 private:    
     bool haveInitialFrame;
     uint32_t prevTimestampUs;
-
-    FeaturePoint* features;
-    int numFeatures;
 
     float predWx, predWy, predWz; // gyro-predicted delta-rotation since last frame
 
@@ -215,9 +177,7 @@ private:
     // Single-scale iterative Lucas-Kanade refinement around a predicted
     // location. Small window by design — the gyro prediction is what makes
     // that workable even for large inter-frame rotations.
-    bool refineLK(const uint8_t *prevImg, const uint8_t *currImg,
-                  float startX, float startY, float seedX, float seedY,
-                  float &outX, float &outY)
+    bool refineLK(const uint8_t *prevImg, const uint8_t *currImg, float startX, float startY, float seedX, float seedY, float &outX, float &outY)
     {
         float curX = seedX, curY = seedY;
 
@@ -229,13 +189,13 @@ private:
 
             int cx = (int)roundf(curX), cy = (int)roundf(curY);
             int px0 = (int)roundf(startX), py0 = (int)roundf(startY);
+            int sx0 = (int)roundf(seedX), sy0 = (int)roundf(seedY);
 
             // Bail out if the search has wandered outside our budgeted radius —
             // treat as a failed track rather than chasing it further.
-            if (abs(cx - px0) > config.SEARCH_RADIUS + config.LK_WINDOW || abs(cy - py0) > config.SEARCH_RADIUS + config.LK_WINDOW)
-            {
+            
+            if (abs(cx - sx0) > config.SEARCH_RADIUS + config.LK_WINDOW || abs(cy - sy0) > config.SEARCH_RADIUS + config.LK_WINDOW)
                 return false;
-            }
 
             for (int dy = -config.LK_WINDOW; dy <= config.LK_WINDOW; dy++)
             {
@@ -259,9 +219,7 @@ private:
 
             double det = sumIxIx * sumIyIy - sumIxIy * sumIxIy;
             if (fabs(det) < 1e-6)
-            {
                 return false; // degenerate window (flat/aperture problem) — no fix
-            }
 
             // Solve 2x2 system: [Ix.Ix Ix.Iy; Ix.Iy Iy.Iy] * [du;dv] = -[Ix.It; Iy.It]
             double du = (-sumIyIy * sumIxIt + sumIxIy * sumIyIt) / det;
@@ -408,6 +366,12 @@ private:
         float rms = sqrtf(rmsSum / keepCount);
 
         applyCameraMountRotation(theta2[0], theta2[1], theta2[2]);
+
+        const int minInliers = max(config.MIN_POINTS, config.MAX_FEATURES / 3);
+        if (keepCount < minInliers || rms > 0.02f) {   // rms is in normalized units
+            result.inlier_count = keepCount;
+            return result;                                // valid stays false
+        }
 
         result.valid = true;
         result.dtheta_x = theta2[0];

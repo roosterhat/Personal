@@ -131,7 +131,7 @@ public:
     float R[9] = {0};
     R[0] = R[4] = R[8] = Rvar;
 
-    applyUpdate(H, R, y);
+    applyUpdate(H, R, y, &predicted);
   }
 
   // Call whenever OpticalRotationTracker::update() returns a valid
@@ -149,6 +149,16 @@ public:
     Vector3 hPredicted = thetaGyroRaw - bias * dtInterval;
     Vector3 y = thetaVision - hPredicted;
 
+    float gyroAngle = thetaGyroRaw.normal();          // rad over this window
+    float rate = gyroAngle / dtInterval;              // rad/s
+
+    // 1) too fast for the tracker to be trusted
+    //if (rate > 1.0f) { resetVisionAccumulator(); return; }   // ~57 deg/s
+    if (rate > 0.35f) { resetVisionAccumulator(); return; }   // ~20 deg/s
+
+    // 2) innovation gate: vision must roughly agree with the gyro
+    if (y.normal() > 0.03f + 0.15f * gyroAngle) { resetVisionAccumulator(); return; }    
+
     // H = [0, -dtInterval * I] as a 3x6
     float H[18] = {0};
     for (int i = 0; i < 3; i++) H[i*6 + (3+i)] = -dtInterval;
@@ -156,8 +166,13 @@ public:
     int inliers = est.inlier_count > 1 ? est.inlier_count : 1;
     float qualityScale = (float)VISION_INLIER_REFERENCE / (float)inliers;
     float Rvar = VISION_BASE_VARIANCE * qualityScale * (1.0f + VISION_RESIDUAL_WEIGHT * est.residual_rms * est.residual_rms);
+
+    // 3) soft de-weighting below the hard limit
+    Rvar *= 1.0f + (rate / 0.5f) * (rate / 0.5f);
+
     float R[9] = {0};
     R[0] = R[4] = R[8] = Rvar;
+    R[4] = Rvar * 25.0f;
 
     applyUpdate(H, R, y);
     resetVisionAccumulator();
@@ -215,7 +230,7 @@ private:
   // positive semi-definite) even after thousands of updates on a
   // long-running embedded filter, which the simplified form is more
   // prone to degrade under with float precision.
-  void applyUpdate(const float H[18], const float R[9], const Vector3 &y) {
+  void applyUpdate(const float H[18], const float R[9], const Vector3 &y, const Vector3 *nullAxis = nullptr) {
     float Ht[18];
     matTranspose(H, 3, 6, Ht);
 
@@ -246,6 +261,14 @@ private:
     // if (dthetaMag > MAX_CORRECTION_ANGLE_RAD) {
     //   dtheta = dtheta * (MAX_CORRECTION_ANGLE_RAD / dthetaMag); // clamp magnitude, keep direction
     // }
+
+    if (nullAxis) {
+      Vector3 g = nullAxis->normalized();
+      double d  = dtheta.x*g.x + dtheta.y*g.y + dtheta.z*g.z;
+      dtheta = dtheta - g * d;
+      double db = dbias.x*g.x + dbias.y*g.y + dbias.z*g.z;
+      dbias  = dbias  - g * db;
+    }
 
     Quaternion dq = dtheta.quatFromAxisAngle(dtheta.normal());
     q = q * dq;
