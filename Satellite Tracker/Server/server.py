@@ -204,8 +204,8 @@ def setSettings():
             if x in body:
                 settings[x] = body[x]
 
+        createGrid()
         saveSettings()
-        loadSettings()
         sendRead("SETTINGS SAVED")
         return "", 200
     except Exception as ex:
@@ -482,7 +482,16 @@ def getMoves(x, y, keepOutOverride):
             pos[0] = normPos        
         
         try:
-            path = smooth_path(search(grid, applyGridModifier(round(pos[0]), round(pos[1])), applyGridModifier(round(normX), round(y))), grid)
+            modifier = settings["gridResolutionModifier"]
+            H = len(grid[0])
+            startCell = (round(pos[0] * modifier), min(round(pos[1] * modifier), H - 1))
+            goalCell  = (round(normX * modifier),  min(round(y * modifier), H - 1))
+
+            path = smooth_path(search(grid, startCell, goalCell), grid)
+            if path:
+                path[0]  = (pos[0] * modifier, pos[1] * modifier) 
+                path[-1] = (normX * modifier,  y * modifier)
+                
             for i in range(len(path) - 1):
                 lines.append(LineString((path[i], path[i + 1])))
         except Exception as ex:
@@ -781,10 +790,10 @@ def initSerialManager():
         manager = SerialManager()
         manager.subscribe("r", sendRead)
         manager.subscribe("r", sendPosition)
+        manager.subscribe("r", monitorGRBLReset)
         manager.subscribe("w", sendWrite)
         manager.subscribe("w", watchMove)
-        manager.subscribe("w", monitorSoftReset)
-        manager.subscribe("w", monitorGRBLReset)
+        manager.subscribe("w", monitorSoftReset)        
         #manager.subscribe("r", lambda x: print(x.rstrip()))
         #manager.subscribe("w", lambda x: print("> " + x.rstrip()))
         manager.connect(settings['port'], settings['baud'])
@@ -805,16 +814,27 @@ def loadSettings():
 def createGrid():
     global settings, zones, grid
     zones = []
-    grid = [[0 for y in range(90 * settings["gridResolutionModifier"])] for x in range(-360 * settings["gridResolutionModifier"], 360 * settings["gridResolutionModifier"])]
-    for zone in settings["keepOutZones"]:
-        poly = Polygon(((point['az'] - (360 if any(point['az'] > zone[(i + x) % len(zone)]['az'] + 180 for x in range(-1, 2)) else 0)) * settings["gridResolutionModifier"], point['el'] * settings["gridResolutionModifier"]) for i, point in enumerate(zone))
+    modifier = settings["gridResolutionModifier"]
+    grid = [[0 for y in range(90 * modifier)] for x in range(-360 * modifier, 360 * modifier)]
+    W, H = len(grid), len(grid[0])
+    for zi, zone in enumerate(settings["keepOutZones"]):
+        if len(zone) < 3:
+            print(f"Skipping keep-out zone {zi}: needs at least 3 points", flush=True)
+            continue
+
+        poly = Polygon(((point['az'] - (360 if any(point['az'] > zone[(i + x) % len(zone)]['az'] + 180 for x in range(-1, 2)) else 0)) * modifier, point['el'] * modifier) for i, point in enumerate(zone))
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly.is_empty:
+            print(f"Skipping keep-out zone {zi}: degenerate", flush=True)
+            continue
+
         zones.append(poly)
         bufferPoly = poly.buffer(2)
-        for x in range(round(bufferPoly.bounds[0]), round(bufferPoly.bounds[2])):
-            for y in range(round(bufferPoly.bounds[1]), round(bufferPoly.bounds[3])):
+        for x in range(max(math.floor(bufferPoly.bounds[0]), -(W // 2)), min(math.ceil(bufferPoly.bounds[2]), W // 2)):
+            for y in range(max(math.floor(bufferPoly.bounds[1]), 0), min(math.ceil(bufferPoly.bounds[3]), H)):
                 if bufferPoly.contains(Point(x, y)):
-                    if y >= 0:
-                        grid[round(x)][round(y)] = 1
+                    grid[x][y] = 1
 
     res = shapely.union_all(zones)
     zones = [p for p in (res if isinstance(res, Iterable) else [res])]

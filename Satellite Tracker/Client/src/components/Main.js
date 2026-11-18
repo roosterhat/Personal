@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, RefreshCcw, Trash, Settings as SettingsIcon, PencilRuler, ZoomIn, ZoomOut } from "lucide-react";
 import Settings from './Settings';
 import RadialPlot from './RadialPlot'
@@ -39,12 +39,12 @@ export default function SatelliteTracker() {
 
     
     useEffect(() => {
-        initEventListeners()            
+        const cleanup = initEventListeners()            
         getPortsAndBaud()
         getSettings()
-        setInterval(manageTrail, 1000)
+        const id = setInterval(manageTrail, 1000)
 
-        return () => { }
+        return () => { clearInterval(id); cleanup() }
     }, [])
 
     useEffect(() => {
@@ -72,7 +72,7 @@ export default function SatelliteTracker() {
                     tracking.current = data["data"]["tracking"] || false
                     if((!settingsProxy.current["onlyDisplayTrackingTrail"] || data["data"]["tracking"]) 
                         && (trailProxy.current.length == 0 || (trailProxy.current[trailProxy.current.length - 1]["x"] != data["data"]["x"] || trailProxy.current[trailProxy.current.length - 1]["y"] != data["data"]["y"]))) {
-                        setTrail(smoothPoints([...trailProxy.current, {"time": Date.now(), ...data["data"]}]))
+                        updateTrail([...trailProxy.current, {time: Date.now(), ...data["data"]}])
                     }
                     break;
                 case "target":
@@ -116,15 +116,13 @@ export default function SatelliteTracker() {
         const observer = new MutationObserver((mutationsList, observer) => {
             for (const mutation of mutationsList) {
                 if (mutation.type === 'childList') {
-                    if(messages.length < maxMessages.current) {
-                        if(messageContainer.scrollHeight - (messageContainer.scrollTop + messageContainer.clientHeight) <= newMessageCount.current * messageHeight) {
-                            newMessageCount.current = 0
-                            messageContainer.scrollTo(0, messageContainer.scrollHeight)
-                            setDisplayScroll(false)
-                        }
-                        else {
-                            setDisplayScroll(true)
-                        }
+                    if(messageContainer.scrollHeight - (messageContainer.scrollTop + messageContainer.clientHeight) <= newMessageCount.current * messageHeight) {
+                        newMessageCount.current = 0
+                        messageContainer.scrollTo(0, messageContainer.scrollHeight)
+                        setDisplayScroll(false)
+                    }
+                    else {
+                        setDisplayScroll(true)
                     }
                 }
             }
@@ -135,48 +133,29 @@ export default function SatelliteTracker() {
         observer.observe(messageContainer, config);
     }
 
-    const smoothPoints = (points, window = 3) => {
-        const smoothed = [];
+    const updateTrail = (next) => { trailProxy.current = next; setTrail(next) }   // ref updated synchronously
 
-        for (let i = 0; i < points.length; i++) {
-            let sumX = 0;
-            let sumY = 0;
-            let count = 0;
-
-            const start = Math.max(0, i - window);
-            const end = Math.min(points.length - 1, i + window);
-
-            for (let j = start; j <= end; j++) {
-                sumX += points[j].x;
-                sumY += points[j].y;
-                count++;
-            }
-
-            smoothed.push({
-                ...points[i],
-                x: sumX / count,
-                y: sumY / count
-            });
+    const smoothPoints = (points, window = 3) => points.map((p, i) => {
+        let sumDx = 0, sumY = 0, count = 0
+        for (let j = Math.max(0, i - window); j <= Math.min(points.length - 1, i + window); j++) {
+            sumDx += ((points[j].x - p.x + 540) % 360) - 180      // shortest signed az difference
+            sumY += points[j].y
+            count++
         }
-
-        return smoothed;
-    }
+        return { ...p, x: (p.x + sumDx / count + 360) % 360, y: sumY / count }
+    })
+    const smoothedTrail = useMemo(() => smoothPoints(trail), [trail]) 
 
     const manageTrail = () => {
         if(settingsProxy.current["displayPathTrail"]) {
             const now = Date.now()
             const isTracking = settingsProxy.current["displayFullTrack"] && tracking.current
-            setTrail(trailProxy.current
-                .map((x, i) => {
-                    if(isTracking && x.tracking)
-                        x.time = now
-                    return x
-                })
-                .filter(x => (now - x.time) / 1000 < settingsProxy.current["pathTrailDuration"])
-            )
+            updateTrail(trailProxy.current
+                .map(p => isTracking && p.tracking ? { ...p, time: now } : p)
+                .filter(p => (now - p.time) / 1000 < settingsProxy.current["pathTrailDuration"]))
         }
         else if(trailProxy.current.length)
-            setTrail([])
+            updateTrail([])
     }
 
     const handleKeyboardEvent = e => {
@@ -449,7 +428,7 @@ export default function SatelliteTracker() {
                         {zoom ? <div className="spacer"></div> : null}
                         <div className={"plot-container" + (zoom ? " zoom" : "")}>
                             <div style={{position: "relative"}}>
-                                <RadialPlot setUpdateHandler={x => updateRadialPlot.current = x} settings={settings} target={target} position={{'azimuth': azimuth, 'elevation': elevation}} path={path} trail={trail}/>                                
+                                <RadialPlot setUpdateHandler={x => updateRadialPlot.current = x} settings={settings} target={target} position={{'azimuth': azimuth, 'elevation': elevation}} path={path} trail={smoothedTrail}/>                                
                                 {zoom ? null : <button className="absolute top-1 right-1 cursor-pointer bg-white rounded-sm p-1" onClick={toggleDisplayEditor.current}><PencilRuler className="w-4 h-4"/></button>}
                                 {zoom ? <button className="absolute bottom-1 right-1 cursor-pointer bg-white rounded-sm p-1" onClick={toggleZoom}><ZoomOut className="w-4 h-4"/></button> :
                                     <button className="absolute bottom-1 right-1 cursor-pointer bg-white rounded-sm p-1" onClick={toggleZoom}><ZoomIn className="w-4 h-4"/></button>}

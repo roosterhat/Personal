@@ -20,17 +20,15 @@ class Editor extends React.Component {
         this.updateQueue = []
     }
 
-    componentDidUpdate(prevProps, prevState) {
-        while(this.updateQueue.length > 0)
+    componentDidUpdate() {
+        while (this.updateQueue.length > 0)
             this.updateQueue.pop()()
-
-        if (prevProps != this.props) {
-            this.setState({settings: JSON.parse(JSON.stringify(this.props.settings))})
-        }
     }
 
     toggleEnabled = () => {
-        this.setState({enabled: !this.state.enabled})
+        this.setState(s => s.enabled
+            ? { enabled: false }
+            : { enabled: true, active: null, settings: JSON.parse(JSON.stringify(this.props.settings)) })
     }
 
     addZone = () => {
@@ -76,7 +74,11 @@ class Editor extends React.Component {
     }
 
     saveAndClose = () => {
-        this.props.onSettingsChanged(this.state.settings)
+        const cleaned = {
+            ...this.state.settings,
+            keepOutZones: this.state.settings["keepOutZones"].filter(z => z.length >= 3)
+        }
+        this.props.onSettingsChanged(cleaned)
         this.setState({enabled: false})
     }
 

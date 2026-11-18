@@ -33,8 +33,10 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     BLEMtu = 23;
     digitalWrite(LASER, LOW);
     SetHoldPosition(false);
+    Halt();
+    M_target[0] = 0; M_target[1] = 0;
+    MoveTo(0,0);
     SetMotorsEnabled(false);
-
     NimBLEDevice::startAdvertising();
   }
 
@@ -175,7 +177,7 @@ void bleMessageHandler(void * pvParameters) {
                   case 0:
                     if(argCount < 3) 
                       break;
-                    
+
                     bz = stof(argMatches[1].str());
                     declination = stof(argMatches[2].str());
                     taskCreateTracked(Calibrate, "Calibrate", 8192, (void *)calType, 5, NULL);
