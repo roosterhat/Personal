@@ -2,6 +2,7 @@
   "name": "Stream",
   "version": "1.0.0",
   "description": "",
+  "proxy": "http://localhost:3001",
   "dependencies": {
     "lucide-react": "^0.542.0",
     "react": "^18.2.0",
