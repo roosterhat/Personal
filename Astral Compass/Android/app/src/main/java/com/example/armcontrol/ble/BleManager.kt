@@ -411,6 +411,10 @@ class BleManager(private val context: Context) {
         sendCommand("F")
     }
 
+    suspend fun spin360() {
+        sendCommand("O")
+    }
+
     suspend private fun sendCommand(command: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         writeMutex.withLock {

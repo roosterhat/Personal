@@ -100,24 +100,41 @@ fun SettingsContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        BrightnessControl(brightness, onBrightnessSet)
-        HorizontalDivider()
-        SpaceTrackSection(savedCredentials, onSaveCredentials, onRemoveCredentials)
-        HorizontalDivider()
-        StarCatalogSection(starImport, onImportStarFile)
-        HorizontalDivider()
-        CacheSection(onClearCache)
-        HorizontalDivider()
-        Text("Logs", style = MaterialTheme.typography.titleMedium)
-        Surface (
-            color = Color.White,
-            modifier = Modifier.height(200.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp)
-        ) {
-            Text(serialComm, modifier = Modifier.padding(8.dp).verticalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        SettingsCard { BrightnessControl(brightness, onBrightnessSet) }
+        SettingsCard { SpaceTrackSection(savedCredentials, onSaveCredentials, onRemoveCredentials) }
+        SettingsCard { StarCatalogSection(starImport, onImportStarFile) }
+        SettingsCard { CacheSection(onClearCache) }
+        SettingsCard {
+            Text("Logs", style = MaterialTheme.typography.titleMedium)
+            Surface(
+                color = Color(0xFF0B0D18),
+                modifier = Modifier.height(200.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    serialComm,
+                    modifier = Modifier.padding(10.dp).verticalScroll(rememberScrollState()),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = Color(0xFFC9D1F2)
+                )
+            }
         }
-        HorizontalDivider()
-        FrameDisplay(frame, frameSize, currentFrameSize, requestFrame)
+        SettingsCard { FrameDisplay(frame, frameSize, currentFrameSize, requestFrame) }
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) { content() }
     }
 }
 
@@ -125,8 +142,8 @@ fun SettingsContent(
 fun FrameDisplay(frame: ImageBitmap?, frameSize: Int, currentFrameSize: Int, requestFrame: () -> Unit) {
     Text("Camera", style = MaterialTheme.typography.titleMedium)
     Surface(
-        color = Color.White,
-        shape = RoundedCornerShape(8.dp)
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(12.dp)
     ) {
         if(frame == null && frameSize > 0) {
             Column(

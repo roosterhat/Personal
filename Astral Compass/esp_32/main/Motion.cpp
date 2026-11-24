@@ -167,6 +167,11 @@ void MoveTo(float az, float el) {
   stepper_EL->moveTo((int32_t)lroundf(el * -EL_MOD));
 }
 
+void Spin360() {
+  int32_t pos = stepper_AZ->getCurrentPosition();
+  stepper_AZ->moveTo(pos + 360 * AZ_MOD);
+}
+
 void Halt() {
   stepper_AZ->forceStop();
   stepper_EL->forceStop();

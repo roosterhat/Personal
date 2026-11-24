@@ -31,3 +31,4 @@ void MoveTo(float az, float el);
 void SetMotorsEnabled(bool enabled);
 void SetHoldPosition(bool enabled);
 void Halt();
+void Spin360();

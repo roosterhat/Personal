@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
@@ -30,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -127,16 +129,40 @@ fun CalibrationDialog(
         ) {
             Column(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (magActive) "Magnetometer calibration" else if(focalCalOpen) "Focal calibration" else "Calibration",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                    ) {
+                        Icon(
+                            Icons.Default.Build,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (magActive) "Magnetometer calibration" else if(focalCalOpen) "Focal calibration" else "Calibration",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (magActive) "Turn the device to fill the ring"
+                            else if (focalCalOpen) "Camera focal length"
+                            else "Run the steps in order",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = close) {
                         Icon(Icons.Default.Close, contentDescription = "Close")
                     }
                 }
 
+                Spacer(Modifier.height(8.dp))
                 Box(Modifier.padding(end = 12.dp)) {
                     if (magActive) {
                         MagCalContent(state, orientation, onCancelMag)
@@ -178,7 +204,7 @@ private fun StepList(
             enabled = !busy && state.gyroCalStatus == CalStatusEnum.CALIBRATED,
             onClick = onStartMag
         )
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
         CalStepButton(
             label = "Focal calibration",
             status = state.focalCalStatus,
@@ -207,28 +233,42 @@ private fun CalStepButton(
     val content = if (done) activeColorContent else MaterialTheme.colorScheme.onSurfaceVariant
     val dim = if (enabled || running) 1f else 0.5f
 
+    val subtitle = when {
+        running -> "In progress…"
+        done -> "Calibrated"
+        !enabled -> "Not available yet"
+        else -> "Tap to start"
+    }
+
     Button(
         onClick = onClick,
         enabled = enabled,
+        shape = RoundedCornerShape(18.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             contentColor = content,
             disabledContainerColor = container.copy(alpha = dim),
             disabledContentColor = content.copy(alpha = dim)
         ),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(68.dp)
     ) {
         StatusBadge(status = status, tint = content.copy(alpha = dim), activeIcon ?: Icons.Default.Check)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Start,
-            modifier = Modifier.weight(1f)
-        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Start
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = content.copy(alpha = 0.75f * dim)
+            )
+        }
     }
 }
 
@@ -278,12 +318,19 @@ private fun MagCalContent(
             .fillMaxWidth()
             .padding(top = 4.dp)
     ) {
-        Text(
-            "Keep the gimbal still and slowly turn the whole device in a level circle until every segment turns green.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Keep the gimbal still and slowly turn the whole device in a level circle until every segment turns green.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         YawDial(
@@ -296,10 +343,27 @@ private fun MagCalContent(
 
         Spacer(Modifier.height(12.dp))
         val yaw = -(((orientation.RPY[2] % 360f) + 360f) % 360f).roundToInt() % 360
+        val doneCount = state.magCalSteps.count({ it })
         Text(
-            text = "$yaw°   ·   ${state.magCalSteps.count({ it })} / $SliceCount",
-            style = MaterialTheme.typography.titleMedium,
+            text = "$yaw°",
+            style = MaterialTheme.typography.headlineSmall,
+            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { doneCount / SliceCount.toFloat() },
+            color = CalGreen,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "$doneCount / $SliceCount segments",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(Modifier.height(16.dp))
@@ -309,11 +373,12 @@ private fun MagCalContent(
         ) {
             Button(
                 onClick = onCancel,
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(48.dp)
             ) { Text("Cancel") }
         }
     }
@@ -339,11 +404,17 @@ private fun FocalCalContent(
             .padding(top = 4.dp)
     ) {
         Surface (
-            color = Color.White,
+            color = Color(0xFF0B0D18),
             modifier = Modifier.height(200.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp)
+            shape = RoundedCornerShape(16.dp)
         ) {
-            Text(serialData, modifier = Modifier.padding(8.dp).verticalScroll(scrollState), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(
+                serialData,
+                modifier = Modifier.padding(10.dp).verticalScroll(scrollState),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = Color(0xFFC9D1F2)
+            )
         }
         Spacer(Modifier.height(16.dp))
         Row(
@@ -352,20 +423,22 @@ private fun FocalCalContent(
         ) {
             Button(
                 onClick = onRetry,
+                shape = RoundedCornerShape(16.dp),
                 enabled = state.focalCalStatus == CalStatusEnum.CALIBRATED,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.primary
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(48.dp)
             ) { Text("Retry") }
             Button(
                 onClick = onClose,
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(48.dp)
             ) { Text("Close") }
         }
     }

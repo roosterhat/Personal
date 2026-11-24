@@ -20,7 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.example.armcontrol.ephemeris.*
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CelestialSearchContent(
     objects: List<EphemerisEntry>,
@@ -73,6 +77,7 @@ fun CelestialSearchContent(
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            shape = RoundedCornerShape(16.dp),
             placeholder = { Text("Search objects") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
@@ -85,28 +90,16 @@ fun CelestialSearchContent(
         )
 
         LazyRow(
-            modifier = Modifier.selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(typeOptions.size) { i ->
                 val type = typeOptions[i]
-                Row(
-                    modifier = Modifier
-                        .selectable(
-                            selected = selectedType == type,
-                            onClick = { selectedType = type },
-                            role = Role.RadioButton
-                        )
-                        .padding(end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = selectedType == type, onClick = null)
-                    Text(
-                        text = type?.label ?: "All",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                }
+                FilterChip(
+                    selected = selectedType == type,
+                    onClick = { selectedType = type },
+                    label = { Text(type?.label ?: "All") },
+                    shape = RoundedCornerShape(12.dp)
+                )
             }
         }
 
@@ -128,7 +121,7 @@ fun CelestialSearchContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
                                 )
@@ -150,7 +143,11 @@ fun CelestialSearchContent(
                             Text(
                                 text = obj.type.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = textColor.copy(alpha = 0.7f)
+                                color = textColor.copy(alpha = 0.8f),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(textColor.copy(alpha = 0.1f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                             if (obj.id == current?.id) {
                                 Icon(
@@ -169,7 +166,8 @@ fun CelestialSearchContent(
         Button(
             onClick = { (selected ?: current)?.let(onTrack) },
             enabled = selected != null || current != null,
-            modifier = Modifier.fillMaxWidth().height(48.dp)
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
             Text(selected?.let { "${if (current == selected) "Tracking" else "Track"} ${it.name}" } ?: if (current != null) "Tracking ${current.name}" else "Track")
         }

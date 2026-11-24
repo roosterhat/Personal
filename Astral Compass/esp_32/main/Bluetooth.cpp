@@ -211,6 +211,9 @@ void bleMessageHandler(void * pvParameters) {
       case 'F':
         startFrameProcessing();
         break;
+      case 'O':
+        Spin360();
+        break;
     }
 
     Serial.println(msg);

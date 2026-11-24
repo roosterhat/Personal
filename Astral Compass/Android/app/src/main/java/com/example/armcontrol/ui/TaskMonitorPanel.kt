@@ -27,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -73,7 +75,7 @@ fun TaskMonitorPanel(history: List<SystemState>, modifier: Modifier = Modifier) 
 fun SystemGraph(history: List<SystemState>, modifier: Modifier = Modifier) {
     if (history.size < 2) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("No data yet", style = MaterialTheme.typography.bodySmall)
+            Text("No data yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -124,12 +126,21 @@ fun SystemGraph(history: List<SystemState>, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Util: ${String.format(Locale.US, "%.1f%%", utilization)}", style = MaterialTheme.typography.labelSmall)
-            Text("Speed: ${clockSpeed}MHz", style = MaterialTheme.typography.labelSmall)
-            Text("Tasks: $taskCount", style = MaterialTheme.typography.labelSmall)
-            Text("Up Time: $upTime", style = MaterialTheme.typography.labelSmall)
+            StatText("Util: ${String.format(Locale.US, "%.1f%%", utilization)}")
+            StatText("Speed: ${clockSpeed}MHz")
+            StatText("Tasks: $taskCount")
+            StatText("Up Time: $upTime")
         }
     }
+}
+
+@Composable
+private fun StatText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -163,6 +174,11 @@ private fun CoreUsageGrid(coreTraces: List<Trace>, modifier: Modifier = Modifier
 @Composable
 private fun TraceGraph(trace: Trace, modifier: Modifier = Modifier) {
     val current = trace.values.last()
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    val panelColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val axisText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val panelShape = RoundedCornerShape(10.dp)
 
     Column(modifier = modifier) {
         Row(
@@ -174,24 +190,29 @@ private fun TraceGraph(trace: Trace, modifier: Modifier = Modifier) {
                 Spacer(Modifier.width(4.dp))
                 Text(trace.label, style = MaterialTheme.typography.labelSmall)
             }
-            Text(trace.format(current), style = MaterialTheme.typography.labelSmall)
+            Text(
+                trace.format(current),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.Black
+            )
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .border(width = 1.dp, color = Color.Black, shape = RoundedCornerShape(4.dp))
+                .clip(panelShape)
+                .background(panelColor)
+                .border(width = 1.dp, color = borderColor, shape = panelShape)
                 .padding(3.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(Color.White)
-
                 val N = 10
                 for(i in 1..N) {
                     val y = size.height * (i / N.toFloat())
                     drawLine(
-                        color = Color.Gray.copy(alpha = 0.25f),
+                        color = gridColor,
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.5f
@@ -199,8 +220,8 @@ private fun TraceGraph(trace: Trace, modifier: Modifier = Modifier) {
                 }
                 drawTrace(trace.values, trace.color)
             }
-            Text("100%", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color.Gray, modifier = Modifier.align(Alignment.TopStart))
-            Text("0%", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color.Gray, modifier = Modifier.align(Alignment.BottomStart))
+            Text("100%", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = axisText, modifier = Modifier.align(Alignment.TopStart))
+            Text("0%", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = axisText, modifier = Modifier.align(Alignment.BottomStart))
         }
     }
 }
@@ -210,41 +231,56 @@ private fun DrawScope.drawTrace(values: List<Float>, color: Color) {
 
     val stepX = size.width / 60
     val path = Path()
+    var lastX = size.width
 
     values.reversed().forEachIndexed { index, v ->
         val x = size.width - index * stepX
         val normalized = (v / 100f).coerceIn(0f, 1f)
         val y = size.height - (normalized * size.height * 0.85f) - size.height * 0.075f
         if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        lastX = x
     }
 
+    // Soft fill under the line
+    val fill = Path().apply {
+        addPath(path)
+        lineTo(lastX, size.height)
+        lineTo(size.width, size.height)
+        close()
+    }
+    drawPath(fill, color = color.copy(alpha = 0.14f))
     drawPath(path, color = color, style = Stroke(width = 3f, cap = StrokeCap.Round))
 }
 
 @Composable
 private fun TaskList(tasks: List<TaskState>, modifier: Modifier = Modifier) {
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    val head = mono.copy(fontWeight = FontWeight.SemiBold)
+    val headColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    val stripe = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
-            Text("Task", style = mono, modifier = Modifier.weight(1.6f))
-            Text("CPU%", style = mono, modifier = Modifier.weight(0.8f))
-            Text("Pri", style = mono, modifier = Modifier.weight(0.5f))
-            Text("St", style = mono, modifier = Modifier.weight(0.4f))
-            Text("Stack", style = mono, modifier = Modifier.weight(0.9f))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Text("TASK", style = head, color = headColor, modifier = Modifier.weight(1.6f))
+            Text("CPU%", style = head, color = headColor, modifier = Modifier.weight(0.8f))
+            Text("PRI", style = head, color = headColor, modifier = Modifier.weight(0.5f))
+            Text("ST", style = head, color = headColor, modifier = Modifier.weight(0.4f))
+            Text("STACK", style = head, color = headColor, modifier = Modifier.weight(0.9f))
         }
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
         Column(
             modifier = Modifier
                 .heightIn(max = 220.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .verticalScroll(rememberScrollState())
         ) {
-            tasks.sortedByDescending { it.utilization }.forEach { task ->
+            tasks.sortedByDescending { it.utilization }.forEachIndexed { i, task ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 2.dp)
+                        .background(if (i % 2 == 1) stripe else Color.Transparent)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
                 ) {
                     Text(task.name, style = mono, modifier = Modifier.weight(1.6f), maxLines = 1)
                     Text(

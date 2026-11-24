@@ -36,7 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.round
+import android.os.SystemClock
+import kotlin.math.abs
 import android.hardware.GeomagneticField
 
 class ArmControlViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,6 +48,7 @@ class ArmControlViewModel(application: Application) : AndroidViewModel(applicati
     private val location = LocationSource(application)
     private var sendJob: Job? = null
     private var controlJob: Job? = null
+    private val jogLimiter = JogLimiter(maxLeadDeg = 30f, panSign = 1f, tiltSign = 1f)
 
 
     val ephemerisProgress: StateFlow<InitProgress> = ephemeris.progress
@@ -160,12 +162,30 @@ class ArmControlViewModel(application: Application) : AndroidViewModel(applicati
         showCalWarning = false
         az = 0f
         el = 0f
+        jogLimiter.reset()
+    }
+
+    /** Call when the finger leaves the pad. The limiter keeps the lead small, so nothing needs correcting. */
+    fun endJog() {
+        az = 0f
+        el = 0f
+        jogLimiter.reset()
     }
 
     fun setPosition() {
         if (sendJob?.isActive == true || (az == 0f && el == 0f) || currentTrack != null) return
+        val t = target.value
+        val p = position.value
+        var pan = az * 10
+        var tilt = -el * 5
+        if (t != null && p != null) {
+            val limited = jogLimiter.limit(pan, tilt, t, p, SystemClock.elapsedRealtime())
+            pan = limited.first
+            tilt = limited.second
+        }
+        if (abs(pan) < 0.05f && abs(tilt) < 0.05f) return
         sendJob = viewModelScope.launch {
-            bleManager.sendDeltaCoordinates(round(az * 10), round(-el * 5))
+            bleManager.sendDeltaCoordinates(pan, tilt)
         }
     }
 
@@ -240,6 +260,20 @@ class ArmControlViewModel(application: Application) : AndroidViewModel(applicati
         if (sendJob?.isActive == true) return
         sendJob = viewModelScope.launch {
             bleManager.sendAbsoluteCoordinates(az, el)
+        }
+    }
+
+    fun setDeltaPos(az: Float, el: Float) {
+        if (sendJob?.isActive == true) return
+        sendJob = viewModelScope.launch {
+            bleManager.sendDeltaCoordinates(az, el)
+        }
+    }
+
+    fun spin360() {
+        if (sendJob?.isActive == true) return
+        sendJob = viewModelScope.launch {
+            bleManager.spin360()
         }
     }
 

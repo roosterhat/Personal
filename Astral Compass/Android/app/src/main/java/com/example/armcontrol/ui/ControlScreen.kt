@@ -40,6 +40,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import com.example.armcontrol.ArmControlViewModel
 import com.example.armcontrol.models.SystemStatusEnum
 import java.util.Locale
@@ -68,7 +85,17 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Arm Control") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Astral Compass", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(10.dp))
+                        StatusChip(
+                            label = status?.systemStatus?.name ?: "OFFLINE",
+                            active = status?.systemStatus == SystemStatusEnum.TRACKING
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 actions = {
                     TextButton(onClick = { viewModel.disconnect() }) { Text("Disconnect") }
                 }
@@ -80,22 +107,20 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
                     .align(Alignment.TopCenter),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                viewModel.currentTrack?.let { obj ->
-                    Text(
-                        "Tracking: ${obj.name}: ${obj.type}",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                Text(
-                    "Target(${(viewModel.target.value?.azimuth ?: 0f)}°, ${(viewModel.target.value?.elevation ?: 0f)}°), Actual(${(viewModel.position.value?.azimuth ?: 0f)}°, ${(viewModel.position.value?.elevation ?: 0f)}°)",
-                    style = MaterialTheme.typography.titleMedium
+                ReadoutCard(
+                    targetAz = viewModel.target.value?.azimuth ?: 0f,
+                    targetEl = viewModel.target.value?.elevation ?: 0f,
+                    actualAz = viewModel.position.value?.azimuth ?: 0f,
+                    actualEl = viewModel.position.value?.elevation ?: 0f,
+                    trackLabel = viewModel.currentTrack?.let { "${it.name} · ${it.type}" },
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
                 )
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
                 PanTiltPad(
                     x = handleX,
@@ -119,104 +144,63 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                     onReset = {
                         handleX = 0.5f
                         handleY = 0.5f
-                        viewModel.az = 0f
-                        viewModel.el = 0f
+                        viewModel.endJog()
                     }
                 )
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.width(280.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
+                        ControlTile(
+                            label = "Home",
+                            icon = Icons.Outlined.Home,
                             onClick = { viewModel.home() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
                             enabled = !viewModel.isHoming,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            if (viewModel.isHoming) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = LocalContentColor.current
-                                )
-                            } else {
-                                Text("Home")
-                            }
-                        }
-                        Button(
+                            loading = viewModel.isHoming,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ControlTile(
+                            label = "Zero",
+                            icon = Icons.Outlined.MyLocation,
                             onClick = { viewModel.zero() },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                        ) {
-                            Text("Zero")
-                        }
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
+                        val tracking = (status?.systemStatus ?: SystemStatusEnum.IDLE) == SystemStatusEnum.TRACKING
+                        ControlTile(
+                            label = "Track",
+                            icon = Icons.Outlined.GpsFixed,
+                            active = tracking,
                             onClick = { viewModel.stopTracking() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(
-                                    if ((status?.systemStatus ?: SystemStatusEnum.IDLE) == SystemStatusEnum.TRACKING ) 0xff009b14 else 0xffff0000
-                                ),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                        ) {
-                            Text("Track")
-                        }
-                        Button(
+                            modifier = Modifier.weight(1f)
+                        )
+                        ControlTile(
+                            label = "Hold",
+                            icon = Icons.Outlined.Lock,
+                            active = status?.holdPosition ?: false,
                             onClick = { viewModel.toggleHoldPosition() },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(
-                                    if (status?.holdPosition ?: false) 0xff009b14 else 0xffff0000
-                                ),
-                                contentColor = Color.White
-                            ),
-                        ) {
-                            Text("Hold")
-                        }
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ControlTile(
+                        label = "Laser",
+                        icon = Icons.Outlined.FlashlightOn,
+                        active = status?.laserEnabled ?: false,
+                        accent = Color(0xFFE53935),
+                        onClick = { viewModel.toggleLaser() },
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Button(
-                            onClick = { viewModel.toggleLaser() },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(
-                                    if (status?.laserEnabled ?: false ) 0xff009b14 else 0xffff0000
-                                ),
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(56.dp)
-                        ) {
-                            Text("Laser")
-                        }
-                    }
+                    )
                 }
             }
             SlideUpTabPanel(
@@ -231,15 +215,14 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(8.dp),
+                                        .padding(12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface (
-                                        color = Color.White,
-                                        modifier = Modifier.padding(8.dp),
-                                        shape = RoundedCornerShape(16.dp)
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(4.dp),
+                                        shape = RoundedCornerShape(20.dp)
                                     ) {
                                         OrientationIndicator3D(
                                             roll = -(orientation?.RPY?.get(1) ?: 0f),
@@ -257,8 +240,8 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                                             add("LM" to "(${it.limitSwitch[0]}, ${it.limitSwitch[1]})")
                                             add("IMU" to "${it.IMU_hz}hz")
                                             add("CAM" to "${it.CAM_hz}hz")
-                                            add("Gyro" to "${it.gyroCalStatus}")
-                                            add("Mag" to "${it.magCalStatus}")
+                                            add("GyroCal" to "${it.gyroCalStatus}")
+                                            add("MagCal" to "${it.magCalStatus}")
                                             add("North" to "${it.northOffset}°")
                                         }
                                         orientation?.let {
@@ -295,97 +278,68 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                         icon = Icons.Outlined.Build,
                         content = {
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(8.dp),
+                                    .padding(16.dp),
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Button(
+                                    ControlTile(
+                                        label = "Calibrate",
+                                        icon = Icons.Outlined.Build,
                                         onClick = { viewModel.showCal = true },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xff009b14),
-                                            contentColor = Color.White
-                                        )
-                                    ) {
-                                        Text("Calibrate")
-                                    }
-                                    Button(
+                                        active = true,
+                                        showState = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ControlTile(
+                                        label = "Reset",
+                                        icon = Icons.Outlined.RestartAlt,
                                         onClick = { viewModel.reset() },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xffff0000),
-                                            contentColor = Color.White
-                                        ),
-                                    ) {
-                                        Text("Reset")
-                                    }
+                                        active = true,
+                                        accent = Color(0xFFE53935),
+                                        showState = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Button(
+                                    ControlTile(
+                                        label = "Home",
+                                        icon = Icons.Outlined.Home,
                                         onClick = { viewModel.home() },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp),
-                                        enabled = !viewModel.isHoming
-                                    ) {
-                                        if (viewModel.isHoming) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(18.dp),
-                                                strokeWidth = 2.dp,
-                                                color = LocalContentColor.current
-                                            )
-                                        } else {
-                                            Text("Home")
-                                        }
-                                    }
-                                    Button(
+                                        enabled = !viewModel.isHoming,
+                                        loading = viewModel.isHoming,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ControlTile(
+                                        label = "Zero",
+                                        icon = Icons.Outlined.MyLocation,
                                         onClick = { viewModel.zero() },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp)
-                                    ) {
-                                        Text("Zero")
-                                    }
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Button(
-                                        onClick = { viewModel.setPos(359.99f, 0f) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp)
-                                    ) {
-                                        Text("AZ 360")
-                                    }
-                                    Button(
+                                    ControlTile(
+                                        label = "AZ 360",
+                                        icon = Icons.Outlined.Sync,
+                                        onClick = { viewModel.spin360() },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ControlTile(
+                                        label = "EL 90",
+                                        icon = Icons.Outlined.ArrowUpward,
                                         onClick = { viewModel.setPos(0f, 90f) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(56.dp)
-                                    ) {
-                                        Text("EL 90")
-                                    }
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                         }
@@ -444,3 +398,158 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
     }
 }
 
+private fun fmtDeg(v: Float): String = String.format(Locale.US, "%7.2f°", v)
+
+@Composable
+private fun StatusChip(label: String, active: Boolean) {
+    val dot = if (active) Color(0xFF3DDC84) else MaterialTheme.colorScheme.outline
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ReadoutCard(
+    targetAz: Float,
+    targetEl: Float,
+    actualAz: Float,
+    actualEl: Float,
+    trackLabel: String?,
+    modifier: Modifier = Modifier
+) {
+    val mono = FontFamily.Monospace
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Always occupy the same height so the card doesn't jump when tracking starts/stops.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().height(20.dp)
+            ) {
+                val tint = if (trackLabel != null) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                Icon(
+                    Icons.Outlined.GpsFixed,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    trackLabel ?: "No object tracked",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(Modifier.fillMaxWidth()) {
+                ReadoutColumn("TARGET", targetAz, targetEl, mono, Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(56.dp)
+                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        .align(Alignment.CenterVertically)
+                )
+                ReadoutColumn("ACTUAL", actualAz, actualEl, mono, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadoutColumn(title: String, az: Float, el: Float, mono: FontFamily, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 1.5.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        Row {
+            Text("AZ ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(fmtDeg(az), style = MaterialTheme.typography.titleMedium, fontFamily = mono, fontWeight = FontWeight.Medium)
+        }
+        Row {
+            Text("EL ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(fmtDeg(el), style = MaterialTheme.typography.titleMedium, fontFamily = mono, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/** active == null -> plain action button; true/false -> toggle with state coloring. */
+@Composable
+private fun ControlTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean? = null,
+    accent: Color = Color(0xFF1E9E4A),
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    showState: Boolean = true
+) {
+    val container = when (active) {
+        true -> accent
+        false -> MaterialTheme.colorScheme.surfaceVariant
+        null -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = when (active) {
+        true -> Color.White
+        false -> MaterialTheme.colorScheme.onSurfaceVariant
+        null -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = container.copy(alpha = 0.6f),
+            disabledContentColor = content.copy(alpha = 0.6f)
+        ),
+        modifier = modifier.height(60.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current
+            )
+        } else {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(label, fontWeight = FontWeight.SemiBold)
+                if (active != null && showState) {
+                    Text(
+                        if (active) "ON" else "OFF",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = content.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+    }
+}

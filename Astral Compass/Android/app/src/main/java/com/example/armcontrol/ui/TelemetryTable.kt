@@ -10,21 +10,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun TelemetryTable(rows: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         rows.forEach { (label, value) ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    label,
+                    label.uppercase(),
                     style = mono,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(50.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    modifier = Modifier.width(64.dp)
                 )
-                Text(value, style = mono)
+                Text(value, style = mono, color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
