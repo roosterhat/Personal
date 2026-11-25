@@ -271,7 +271,15 @@ fun ControlScreen(viewModel: ArmControlViewModel) {
                         icon = Icons.Outlined.GpsFixed,
                         scrollable = false,
                         height = 460.dp,
-                        content = { CelestialSearchContent(objects, { viewModel.setTrackObject(it) }, viewModel.currentTrack) }
+                        content = {
+                            CelestialSearchContent(
+                                objects,
+                                { viewModel.setTrackObject(it) },
+                                viewModel.currentTrack,
+                                selectedType = viewModel.trackTypeFilter,
+                                onSelectedTypeChange = { viewModel.trackTypeFilter = it }
+                            )
+                        }
                     ),
                     BottomTabItem(
                         label = "Cal",

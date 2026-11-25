@@ -17,6 +17,7 @@ import com.example.armcontrol.ephemeris.EphemerisEntry
 import com.example.armcontrol.ephemeris.EphemerisRepository
 import com.example.armcontrol.ephemeris.InitProgress
 import com.example.armcontrol.ephemeris.LocationSource
+import com.example.armcontrol.ephemeris.ObjectType
 import com.example.armcontrol.ephemeris.Observer
 import com.example.armcontrol.ephemeris.Pointing
 import com.example.armcontrol.models.CalStatusEnum
@@ -81,6 +82,9 @@ class ArmControlViewModel(application: Application) : AndroidViewModel(applicati
     var currentTrack: EphemerisEntry? = null
     var pendingTrack: EphemerisEntry? = null
     var serialCommSubSequence: Int = 0
+
+    /** Track tab's active type filter (null = All); lives here so it survives the panel closing. */
+    var trackTypeFilter by mutableStateOf<ObjectType?>(null)
 
 
     init {

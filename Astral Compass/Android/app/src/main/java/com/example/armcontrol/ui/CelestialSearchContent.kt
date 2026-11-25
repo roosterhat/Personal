@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,12 +53,13 @@ fun CelestialSearchContent(
     objects: List<EphemerisEntry>,
     onTrack: (EphemerisEntry) -> Unit,
     current: EphemerisEntry?,
+    selectedType: ObjectType?,
+    onSelectedTypeChange: (ObjectType?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
     val typeOptions: List<ObjectType?> = listOf(null) + ObjectType.entries
     var selectedId by remember { mutableStateOf<String?>(null) }
-    var selectedType by remember { mutableStateOf<ObjectType?>(null) }   // null = All
 
     val results = remember(objects, query, selectedType) {
         objects.filter { obj ->
@@ -67,6 +70,13 @@ fun CelestialSearchContent(
     }
     // Derived from the visible results, so a selection that gets filtered out can't be tracked
     val selected = results.firstOrNull { it.id == selectedId }
+
+    // On open, and whenever the type tab changes, jump to the tracked object if it's in this list.
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedType) {
+        val idx = results.indexOfFirst { it.id == current?.id }
+        listState.scrollToItem(if (idx >= 0) (idx - 2).coerceAtLeast(0) else 0)
+    }
 
     Column(
         modifier = modifier.fillMaxSize().padding(8.dp),
@@ -96,7 +106,7 @@ fun CelestialSearchContent(
                 val type = typeOptions[i]
                 FilterChip(
                     selected = selectedType == type,
-                    onClick = { selectedType = type },
+                    onClick = { onSelectedTypeChange(type) },
                     label = { Text(type?.label ?: "All") },
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -112,7 +122,7 @@ fun CelestialSearchContent(
                     modifier = Modifier.align(Alignment.Center)
                 )
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(results, key = { it.id }) { obj ->
                         val isSelected = obj.id == selectedId || obj.id == current?.id
                         val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
