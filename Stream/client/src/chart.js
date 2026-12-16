@@ -68,42 +68,19 @@ export function cleanSeries(xs, ys) {
     return { x, y };
 }
 
-export function medianStep(xs) {
-    if (xs.length < 2) return 0;
-    const diffs = [];
-    for (let i = 1; i < xs.length; i++) diffs.push(xs[i] - xs[i - 1]);
-    diffs.sort((a, b) => a - b);
-    return diffs[Math.floor(diffs.length / 2)];
+/** Convert ms timestamps to plot dates. The line is continuous: outages are bridged, not broken. */
+export function toPlotSeries(xs, ys) {
+    return { x: xs.map(toPlotDate), y: ys };
 }
 
-/** Convert ms timestamps to plot dates and break the line where the sensor was offline (>4x the usual interval). */
-export function withGaps(xs, ys, step) {
-    const threshold = step > 0 ? step * 4 : Infinity;
-    const x = [], y = [];
-    for (let i = 0; i < xs.length; i++) {
-        if (i > 0 && xs[i] - xs[i - 1] > threshold) {
-            x.push(toPlotDate((xs[i] + xs[i - 1]) / 2));
-            y.push(null);
-        }
-        x.push(toPlotDate(xs[i]));
-        y.push(ys[i]);
-    }
-    return { x, y };
-}
-
-/** LOESS applied separately to each uninterrupted stretch, so the trend never bends across an outage. */
-export function smoothSegments(xs, ys, step, bandwidth, loess) {
-    const threshold = step > 0 ? step * 4 : Infinity;
-    const out = [];
-    let from = 0;
-    for (let i = 1; i <= xs.length; i++) {
-        if (i === xs.length || xs[i] - xs[i - 1] > threshold) {
-            const seg = ys.slice(from, i);
-            out.push(...loess(seg.map((_, k) => k), seg, bandwidth));
-            from = i;
-        }
-    }
-    return out;
+/**
+ * LOESS trend over real time (not point index), so it bridges sensor outages smoothly
+ * instead of bending at the edges of a gap. x is rescaled to hours to keep the maths well-conditioned.
+ */
+export function smoothTrend(xs, ys, bandwidth, loess) {
+    if (!xs.length) return [];
+    const hours = xs.map(x => (x - xs[0]) / 3600000);
+    return loess(hours, ys, bandwidth);
 }
 
 export function extent(values, min = Infinity, max = -Infinity) {

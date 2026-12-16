@@ -3,7 +3,7 @@ import { Battery as BatteryIcon, BatteryLow, BatteryMedium, BatteryFull, X as XI
 import { loess, parseUtc, addScale } from '../utility';
 import { getVoltageCurrent, getVoltageRange } from '../api';
 import {
-    PlotlyChart, baseConfig, baseLayout, alpha, cleanSeries, extent, medianStep, smoothSegments, themeColors, toPlotDate, withGaps,
+    PlotlyChart, baseConfig, baseLayout, alpha, cleanSeries, extent, smoothTrend, themeColors, toPlotDate, toPlotSeries,
     useIsDark, useIsMobile
 } from '../chart';
 import Segmented from './Segmented';
@@ -102,22 +102,21 @@ function BatteryHistory({ settings, onClose }) {
         const accuracy = Number(settings.trendlineAccuracy) || 0;
 
         const times = rows.map(r => parseUtc(r[2]).getTime());
-        const step = medianStep(times);
-        const traces = [];
+            const traces = [];
 
         const addSeries = (values, name, color) => {
             const s = cleanSeries(times, values);
-            const smooth = accuracy > 0 ? smoothSegments(s.x, s.y, step, accuracy, loess) : null;
-            const raw = withGaps(s.x, s.y, step);
+            const smooth = accuracy > 0 ? smoothTrend(s.x, s.y, accuracy, loess) : null;
+            const raw = toPlotSeries(s.x, s.y);
             traces.push({
-                x: raw.x, y: raw.y, type: "scatter", mode: "lines", name, connectgaps: false,
+                x: raw.x, y: raw.y, type: "scatter", mode: "lines", name, connectgaps: true,
                 line: { color: smooth ? alpha(color, 0.45) : color, width: 2 },
                 hovertemplate: `%{y:.2f} V<extra>${name}</extra>`,
             });
             if (smooth) {
-                const t = withGaps(s.x, smooth, step);
+                const t = toPlotSeries(s.x, smooth);
                 traces.push({
-                    x: t.x, y: t.y, type: "scatter", mode: "lines", name: name + " trend", connectgaps: false,
+                    x: t.x, y: t.y, type: "scatter", mode: "lines", name: name + " trend", connectgaps: true,
                     line: { color, width: 2.5, dash: "dot" }, hoverinfo: "skip",
                 });
             }
@@ -163,16 +162,16 @@ function BatteryHistory({ settings, onClose }) {
                         </div>
                     ) : null}
                 </div>
+                {error ? (
+                    <div className="banner" role="alert">
+                        <TriangleAlert aria-hidden="true" />
+                        <span>{rows ? "Can't reach the device. Showing the last data received." : "Can't reach the device."}</span>
+                        <button type="button" className="btn small" onClick={() => setReload(r => r + 1)}>Retry</button>
+                    </div>
+                ) : null}
                 <div className="chart-area">
                     {plot ? <PlotlyChart className="chart" data={plot.traces} layout={plot.layout} config={plot.config} /> : null}
                     {loading ? <div className="chart-overlay"><span className="spinner" aria-label="Loading" /></div> : null}
-                    {!loading && error ? (
-                        <div className="chart-overlay message">
-                            <TriangleAlert aria-hidden="true" />
-                            <p>{error}</p>
-                            <button type="button" className="btn" onClick={() => setReload(r => r + 1)}>Try again</button>
-                        </div>
-                    ) : null}
                     {!loading && !error && rows && !rows.length ? <div className="chart-overlay message"><p>No battery readings in this period.</p></div> : null}
                 </div>
             </div>
